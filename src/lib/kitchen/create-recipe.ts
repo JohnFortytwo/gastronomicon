@@ -3,7 +3,7 @@ import "server-only"
 import { normalizeIngredientUnit } from "@/lib/ai/normalize-units"
 import { ESTIMATE_UNIT, INGREDIENT_UNITS } from "@/lib/kitchen/constants"
 import { createClient } from "@/lib/supabase/server"
-import type { CompanionRelationType, RecipeCategory } from "@/types/database"
+import type { CompanionRelationType, RecipeCategory, RecipeVisibility } from "@/types/database"
 
 export type CreateRecipeIngredientInput = {
   name: string
@@ -32,6 +32,7 @@ export type CreateRecipeInput = {
   base_portions: number
   calories_per_portion?: number | null
   kaloricke_tabulky_name?: string | null
+  visibility?: RecipeVisibility
   is_public?: boolean
   image_url?: string | null
   source_url?: string | null
@@ -51,26 +52,34 @@ function allowedUnit(unit: string | null): string | null {
   return null
 }
 
+function resolveVisibility(input: CreateRecipeInput): RecipeVisibility {
+  if (input.visibility === "private" || input.visibility === "kitchen" || input.visibility === "public") {
+    return input.visibility
+  }
+  if (input.is_public === true) return "public"
+  return "private"
+}
+
 export function mapWriteError(code?: string, message?: string): string {
   if (code === "42501" || code === "PGRST301") {
-    return "Databáze zápis odmítla. Zkontrolujte migraci kitchen_ a že jste v domácnosti."
+    return "Databáze zápis odmítla. Zkontrolujte migraci kitchen_ a oprávnění ke sdílení."
   }
   if (code === "PGRST204" || /Could not find the .* column/i.test(message ?? "")) {
-    return "V databázi chybí sloupec kitchen_. Spusťte migrace supabase/migrations (včetně source_url)."
+    return "V databázi chybí sloupec kitchen_. Spusťte migrace supabase/migrations (včetně source_url a visibility)."
   }
   if (code === "23503") {
-    return "Domácnost nebo doprovodný recept v databázi neexistuje."
+    return "Doprovodný recept v databázi neexistuje."
   }
   if (code === "23514") {
-    return "Některá hodnota neodpovídá pravidlům databáze (kategorie, porce, čas…)."
+    return "Některá hodnota neodpovídá pravidlům databáze (kategorie, porce, čas, sdílení…)."
   }
   return "Uložení selhalo. Zkuste to znovu."
 }
 
 /**
- * Create a recipe for the signed-in user's household using the server Supabase
- * client (cookie session). Resolves household_id from kitchen_profiles so the
- * browser cannot pass a mismatched id that fails RLS WITH CHECK.
+ * Create a recipe for the signed-in user using the server Supabase client
+ * (cookie session). Kitchen-sharing RLS requires household_id null and
+ * created_by = auth.uid(); visibility "kitchen" needs an active membership.
  */
 export async function createKitchenRecipe(input: CreateRecipeInput): Promise<CreateRecipeResult> {
   const supabase = await createClient()
@@ -80,24 +89,24 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
     return { ok: false, status: 401, error: "Nejste přihlášeni." }
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("kitchen_profiles")
-    .select("household_id")
-    .eq("id", user.id)
-    .maybeSingle()
-
-  if (profileError) {
-    return {
-      ok: false,
-      status: 500,
-      error: mapWriteError(profileError.code, profileError.message),
-      code: profileError.code,
+  const visibility = resolveVisibility(input)
+  if (visibility === "kitchen") {
+    const { data: canShare, error: shareError } = await supabase.rpc("kitchen_has_membership")
+    if (shareError) {
+      return {
+        ok: false,
+        status: 500,
+        error: mapWriteError(shareError.code, shareError.message),
+        code: shareError.code,
+      }
     }
-  }
-
-  const householdId = profile?.household_id
-  if (!householdId) {
-    return { ok: false, status: 400, error: "Nejprve založte nebo připojte domácnost." }
+    if (canShare !== true) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Sdílení s kuchyní potřebuje, abyste byli v nějaké kuchyni.",
+      }
+    }
   }
 
   const title = input.title.trim()
@@ -134,7 +143,7 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
   const { data: created, error: recipeError } = await supabase
     .from("kitchen_recipes")
     .insert({
-      household_id: householdId,
+      household_id: null,
       title,
       description: input.description?.trim() || null,
       category: input.category,
@@ -143,7 +152,8 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
       base_portions: input.base_portions,
       calories_per_portion: input.calories_per_portion ?? null,
       kaloricke_tabulky_name: input.kaloricke_tabulky_name?.trim() || null,
-      is_public: input.is_public === true,
+      visibility,
+      is_public: visibility === "public",
       image_url: input.image_url?.trim() || null,
       source_url: sourceUrl,
       created_by: user.id,

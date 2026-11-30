@@ -5,13 +5,25 @@
 
 export type RecipeCategory = "main" | "soup" | "side" | "dessert" | "starter"
 
+export type RecipeVisibility = "private" | "kitchen" | "public"
+
 export type CompanionRelationType = "side_dish" | "soup" | "dessert"
 
 export type AiActionType = "url_import" | "photo_ocr" | "ai_menu_suggest" | (string & {})
 
+export type KitchenRole = "admin" | "member"
+
+export type KitchenJoinStatus = "pending" | "approved" | "rejected" | "cancelled"
+
+export type KitchenNoticeKind = "join_requested" | "join_approved" | "join_rejected" | "removed"
+
 export type KitchenHousehold = {
   id: string
   name: string
+  description: string | null
+  invite_code: string
+  created_by: string | null
+  listed: boolean
   created_at: string
 }
 
@@ -23,12 +35,13 @@ export type KitchenProfile = {
   default_kids: number
   default_gourmands: number
   badges: Record<string, string> | string[]
+  name_sharing_consent_at: string | null
   created_at: string
 }
 
 export type KitchenRecipe = {
   id: string
-  household_id: string
+  household_id: string | null
   title: string
   description: string | null
   category: RecipeCategory
@@ -38,6 +51,7 @@ export type KitchenRecipe = {
   calories_per_portion: number | null
   kaloricke_tabulky_name: string | null
   is_public: boolean
+  visibility: RecipeVisibility
   image_url: string | null
   source_url: string | null
   created_by: string | null
@@ -69,7 +83,7 @@ export type KitchenRecipeCompanion = {
 
 export type KitchenAiUsageLog = {
   id: string
-  household_id: string
+  household_id: string | null
   user_id: string | null
   action_type: string
   created_at: string
@@ -105,8 +119,24 @@ export type Database = {
       >
       kitchen_households: Table<
         KitchenHousehold,
-        { id?: string; name: string; created_at?: string },
-        { id?: string; name?: string; created_at?: string }
+        {
+          id?: string
+          name: string
+          description?: string | null
+          invite_code?: string
+          created_by?: string | null
+          listed?: boolean
+          created_at?: string
+        },
+        {
+          id?: string
+          name?: string
+          description?: string | null
+          invite_code?: string
+          created_by?: string | null
+          listed?: boolean
+          created_at?: string
+        }
       >
       kitchen_profiles: Table<
         KitchenProfile,
@@ -118,6 +148,7 @@ export type Database = {
           default_kids?: number
           default_gourmands?: number
           badges?: Record<string, string> | string[]
+          name_sharing_consent_at?: string | null
           created_at?: string
         },
         {
@@ -128,6 +159,7 @@ export type Database = {
           default_kids?: number
           default_gourmands?: number
           badges?: Record<string, string> | string[]
+          name_sharing_consent_at?: string | null
           created_at?: string
         }
       >
@@ -135,7 +167,7 @@ export type Database = {
         KitchenRecipe,
         {
           id?: string
-          household_id: string
+          household_id?: string | null
           title: string
           description?: string | null
           category?: RecipeCategory
@@ -145,6 +177,7 @@ export type Database = {
           calories_per_portion?: number | null
           kaloricke_tabulky_name?: string | null
           is_public?: boolean
+          visibility?: RecipeVisibility
           image_url?: string | null
           source_url?: string | null
           created_by?: string | null
@@ -152,7 +185,7 @@ export type Database = {
         },
         {
           id?: string
-          household_id?: string
+          household_id?: string | null
           title?: string
           description?: string | null
           category?: RecipeCategory
@@ -162,6 +195,7 @@ export type Database = {
           calories_per_portion?: number | null
           kaloricke_tabulky_name?: string | null
           is_public?: boolean
+          visibility?: RecipeVisibility
           image_url?: string | null
           source_url?: string | null
           created_by?: string | null
@@ -213,14 +247,14 @@ export type Database = {
         KitchenAiUsageLog,
         {
           id?: string
-          household_id: string
+          household_id?: string | null
           user_id?: string | null
           action_type: string
           created_at?: string
         },
         {
           id?: string
-          household_id?: string
+          household_id?: string | null
           user_id?: string | null
           action_type?: string
           created_at?: string
@@ -236,12 +270,112 @@ export type Database = {
         Returns: string | null
       }
       kitchen_create_household: {
-        Args: { household_name: string; display_name: string }
-        Returns: KitchenHousehold
+        Args: { household_name: string; household_description: string; name_sharing_consent: boolean }
+        Returns: { household_id: string; created_name: string; invite_code: string }[]
       }
-      kitchen_join_household: {
-        Args: { target_household_id: string; display_name: string }
-        Returns: KitchenHousehold
+      kitchen_update_household: {
+        Args: { target_household_id: string; household_name: string; household_description: string }
+        Returns: undefined
+      }
+      kitchen_regenerate_invite: {
+        Args: { target_household_id: string }
+        Returns: string
+      }
+      kitchen_preview_invite: {
+        Args: { invite_code: string }
+        Returns: {
+          household_id: string
+          household_name: string
+          household_description: string | null
+          my_status: string
+        }[]
+      }
+      kitchen_request_join: {
+        Args: { invite_code: string; name_sharing_consent: boolean }
+        Returns: string
+      }
+      kitchen_cancel_request: {
+        Args: { target_request_id: string }
+        Returns: undefined
+      }
+      kitchen_approve_request: {
+        Args: { target_request_id: string }
+        Returns: undefined
+      }
+      kitchen_reject_request: {
+        Args: { target_request_id: string }
+        Returns: undefined
+      }
+      kitchen_remove_member: {
+        Args: { target_household_id: string; target_user_id: string }
+        Returns: undefined
+      }
+      kitchen_leave_household: {
+        Args: { target_household_id: string }
+        Returns: undefined
+      }
+      kitchen_transfer_admin: {
+        Args: { target_household_id: string; target_user_id: string }
+        Returns: undefined
+      }
+      kitchen_record_name_consent: {
+        Args: { target_household_id: string; name_sharing_consent: boolean }
+        Returns: string
+      }
+      kitchen_list_my_kitchens: {
+        Args: Record<string, never>
+        Returns: {
+          household_id: string
+          household_name: string
+          household_description: string | null
+          invite_code: string
+          member_role: string
+          consent_at: string | null
+        }[]
+      }
+      kitchen_list_my_requests: {
+        Args: Record<string, never>
+        Returns: {
+          request_id: string
+          household_id: string
+          household_name: string
+          created_at: string
+        }[]
+      }
+      kitchen_list_members: {
+        Args: { target_household_id: string }
+        Returns: { user_id: string; display_name: string; is_self: boolean; member_role: string }[]
+      }
+      kitchen_list_requests: {
+        Args: { target_household_id: string }
+        Returns: { request_id: string; display_name: string; created_at: string }[]
+      }
+      kitchen_list_notifications: {
+        Args: Record<string, never>
+        Returns: {
+          notification_id: string
+          kind: string
+          household_name: string
+          actor_name: string | null
+          created_at: string
+          read_at: string | null
+        }[]
+      }
+      kitchen_mark_notifications_read: {
+        Args: Record<string, never>
+        Returns: undefined
+      }
+      kitchen_has_unread: {
+        Args: Record<string, never>
+        Returns: boolean
+      }
+      kitchen_has_membership: {
+        Args: Record<string, never>
+        Returns: boolean
+      }
+      kitchen_co_member_ids: {
+        Args: Record<string, never>
+        Returns: { user_id: string }[]
       }
     }
   }

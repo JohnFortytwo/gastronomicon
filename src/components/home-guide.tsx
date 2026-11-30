@@ -1,8 +1,6 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
-import { Copy, LogOut } from "lucide-react"
 import { RECIPE_CATEGORIES } from "@/lib/kitchen/constants"
 import { foldCzech } from "@/lib/kitchen/format"
 import type { RecipeCategory } from "@/types/database"
@@ -10,92 +8,79 @@ import type { RecipeFeedItem } from "@/types/recipe-view"
 import { RecipeCard } from "@/components/recipe-card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
 type Mode = "hero" | "menu"
-type Scope = "household" | "friends"
+type Scope = "mine" | "kitchen" | "public"
+
+function sharesKitchen(recipe: RecipeFeedItem, userId: string, coMembers: Set<string>) {
+  if (recipe.visibility === "kitchen") return true
+  return (
+    recipe.visibility === "public" &&
+    recipe.createdBy !== userId &&
+    recipe.createdBy != null &&
+    coMembers.has(recipe.createdBy)
+  )
+}
+
+function matchesQuery(recipe: RecipeFeedItem, folded: string) {
+  return (
+    recipe.heroIngredients.some((hero) => foldCzech(hero).includes(folded)) ||
+    foldCzech(recipe.title).includes(folded)
+  )
+}
 
 export function HomeGuide({
-  householdId,
-  householdName,
+  userId,
   recipes,
+  coMemberIds,
   error,
 }: {
-  householdId: string
-  householdName: string
+  userId: string
   recipes: RecipeFeedItem[]
+  coMemberIds: string[]
   error: string | null
 }) {
-  const router = useRouter()
   const [mode, setMode] = useState<Mode>("hero")
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState<RecipeCategory | "all">("all")
-  const [scope, setScope] = useState<Scope>("household")
-  const [copied, setCopied] = useState(false)
+  const [scope, setScope] = useState<Scope>("mine")
+
+  const coMembers = useMemo(() => new Set(coMemberIds), [coMemberIds])
 
   const heroes = useMemo(() => {
     const names = new Set<string>()
     for (const recipe of recipes) {
-      if (recipe.householdId !== householdId && !recipe.isPublic) continue
+      if (recipe.createdBy !== userId && !sharesKitchen(recipe, userId, coMembers)) continue
       for (const hero of recipe.heroIngredients) names.add(hero)
     }
     return [...names].sort((a, b) => a.localeCompare(b, "cs")).slice(0, 16)
-  }, [householdId, recipes])
+  }, [coMembers, recipes, userId])
 
   const visible = recipes.filter((recipe) => {
     if (mode === "hero") {
       const folded = foldCzech(query)
-      if (!folded) return recipe.heroIngredients.length > 0 || recipe.householdId === householdId
-      return (
-        recipe.heroIngredients.some((hero) => foldCzech(hero).includes(folded)) ||
-        foldCzech(recipe.title).includes(folded)
-      )
+      const pool = recipe.createdBy === userId || sharesKitchen(recipe, userId, coMembers)
+      if (!folded) return pool
+      return (pool || recipe.visibility === "public") && matchesQuery(recipe, folded)
     }
     const inScope =
-      scope === "household" ? recipe.householdId === householdId : recipe.isPublic && recipe.householdId !== householdId
+      scope === "mine"
+        ? recipe.createdBy === userId
+        : scope === "kitchen"
+          ? sharesKitchen(recipe, userId, coMembers)
+          : recipe.visibility === "public" && recipe.createdBy !== userId
     const inCategory = category === "all" || recipe.category === category
     return inScope && inCategory
   })
-
-  async function copyCode() {
-    try {
-      await navigator.clipboard.writeText(householdId)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
-
-  async function signOut() {
-    const supabase = createClient()
-    await supabase.auth.signOut()
-    router.replace("/login")
-    router.refresh()
-  }
 
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
         <p className="font-mono text-[11px] tracking-[0.28em] text-primary">PRŮVODCE</p>
         <h1 className="font-heading text-4xl leading-none">Co uvařit?</h1>
-        <p className="text-base text-muted-foreground">{householdName}. Dvě cesty, jeden stůl.</p>
+        <p className="text-base text-muted-foreground">Dvě cesty, jeden stůl.</p>
       </header>
-
-      <section className="rounded-2xl border bg-card p-4">
-        <p className="text-sm text-muted-foreground">Kód domácnosti</p>
-        <p className="mt-1 font-mono text-sm break-all">{householdId}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={copyCode}>
-            <Copy />
-            {copied ? "Zkopírováno" : "Kopírovat kód"}
-          </Button>
-          <Button type="button" variant="ghost" onClick={signOut}>
-            <LogOut />
-            Odhlásit se
-          </Button>
-        </div>
-      </section>
 
       <div className="grid gap-3">
         <button
@@ -127,7 +112,7 @@ export function HomeGuide({
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Třeba kuře, paprika, dýně"
+            placeholder="Např.: kuře, paprika, dýně"
             aria-label="Hledat podle hrdinské suroviny"
           />
           <div className="flex flex-wrap gap-2">
@@ -146,12 +131,15 @@ export function HomeGuide({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant={scope === "household" ? "default" : "outline"} onClick={() => setScope("household")}>
-              Moje domácnost
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant={scope === "mine" ? "default" : "outline"} onClick={() => setScope("mine")}>
+              Moje
             </Button>
-            <Button type="button" variant={scope === "friends" ? "default" : "outline"} onClick={() => setScope("friends")}>
-              Sdílené od přátel
+            <Button type="button" variant={scope === "kitchen" ? "default" : "outline"} onClick={() => setScope("kitchen")}>
+              Kuchyně
+            </Button>
+            <Button type="button" variant={scope === "public" ? "default" : "outline"} onClick={() => setScope("public")}>
+              Veřejné
             </Button>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -194,13 +182,17 @@ export function HomeGuide({
             <p className="mt-2 text-sm text-muted-foreground">
               {mode === "hero"
                 ? "Zkuste jiného hrdinu, nebo hvězdičkou označte hlavní surovinu v novém receptu."
-                : scope === "friends"
-                  ? "Přátelé zatím nic veřejného nesdílejí."
-                  : "Začněte prvním receptem. Základní stůl má rád konkrétní jídlo."}
+                : scope === "public"
+                  ? "Veřejné recepty tu zatím nejsou."
+                  : scope === "kitchen"
+                    ? "V kuchyni zatím nikdo nesdílí recept k náhledu."
+                    : "Začněte prvním receptem. Základní stůl má rád konkrétní jídlo."}
             </p>
           </div>
         ) : (
-          visible.map((recipe) => <RecipeCard key={recipe.id} recipe={recipe} householdId={householdId} />)
+          visible.map((recipe) => (
+            <RecipeCard key={recipe.id} recipe={recipe} userId={userId} />
+          ))
         )}
       </div>
     </div>

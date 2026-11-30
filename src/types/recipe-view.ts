@@ -1,11 +1,12 @@
 import type {
   CompanionRelationType,
   RecipeCategory,
+  RecipeVisibility,
 } from "@/types/database"
 
 export type RecipeFeedItem = {
   id: string
-  householdId: string
+  householdId: string | null
   title: string
   description: string | null
   category: RecipeCategory
@@ -13,7 +14,8 @@ export type RecipeFeedItem = {
   cookTimeMins: number | null
   basePortions: number
   caloriesPerPortion: number | null
-  isPublic: boolean
+  visibility: RecipeVisibility
+  createdBy: string | null
   imageUrl: string | null
   heroIngredients: string[]
 }
@@ -51,7 +53,8 @@ export type StudioRecipe = {
   calorieTableName: string | null
   imageUrl: string | null
   sourceUrl: string | null
-  isPublic: boolean
+  visibility: RecipeVisibility
+  createdBy: string | null
   ingredients: StudioIngredient[]
   steps: StudioStep[]
 }

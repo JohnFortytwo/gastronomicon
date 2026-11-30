@@ -3,7 +3,8 @@ import "server-only"
 import { createClient } from "@/lib/supabase/server"
 import { asAmount, asCategory, asRelation } from "@/lib/kitchen/format"
 import { pragueMonthStartIso } from "@/lib/kitchen/month"
-import type { KitchenRecipe, KitchenRecipeIngredient, KitchenRecipeStep } from "@/types/database"
+import type { KitchenRecipe, KitchenRecipeIngredient, KitchenRecipeStep, RecipeVisibility } from "@/types/database"
+import { isRecipeVisibility } from "@/lib/kitchen/visibility"
 import type {
   PickerRecipe,
   RecipeFeedItem,
@@ -11,12 +12,12 @@ import type {
   StudioRecipe,
 } from "@/types/recipe-view"
 
-export async function monthlyAiCallCount(householdId: string) {
+export async function monthlyAiCallCount(userId: string) {
   const supabase = await createClient()
   const { count, error } = await supabase
     .from("kitchen_ai_usage_logs")
     .select("id", { count: "exact", head: true })
-    .eq("household_id", householdId)
+    .eq("user_id", userId)
     .gte("created_at", pragueMonthStartIso())
   if (error) return null
   return count ?? 0
@@ -24,6 +25,10 @@ export async function monthlyAiCallCount(householdId: string) {
 
 function readError() {
   return "Recepty se nepodařilo načíst. Zkontrolujte migraci kitchen_ a oprávnění."
+}
+
+function asVisibility(value: string): RecipeVisibility {
+  return isRecipeVisibility(value) ? value : "private"
 }
 
 function toStudioRecipe(
@@ -40,7 +45,8 @@ function toStudioRecipe(
     | "kaloricke_tabulky_name"
     | "image_url"
     | "source_url"
-    | "is_public"
+    | "visibility"
+    | "created_by"
   >,
   ingredients: KitchenRecipeIngredient[],
   steps: KitchenRecipeStep[],
@@ -57,7 +63,8 @@ function toStudioRecipe(
     calorieTableName: recipe.kaloricke_tabulky_name,
     imageUrl: recipe.image_url,
     sourceUrl: recipe.source_url,
-    isPublic: recipe.is_public,
+    visibility: asVisibility(recipe.visibility),
+    createdBy: recipe.created_by,
     ingredients: ingredients
       .map((ingredient) => ({
         id: ingredient.id,
@@ -79,17 +86,23 @@ function toStudioRecipe(
   }
 }
 
-export async function listFeed(householdId: string): Promise<{ recipes: RecipeFeedItem[]; error: string | null }> {
+export async function listFeed(): Promise<{
+  recipes: RecipeFeedItem[]
+  coMemberIds: string[]
+  error: string | null
+}> {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from("kitchen_recipes")
-    .select(
-      "id, household_id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, is_public, image_url",
-    )
-    .or(`household_id.eq.${householdId},is_public.eq.true`)
-    .order("created_at", { ascending: false })
+  const [{ data, error }, coMembers] = await Promise.all([
+    supabase
+      .from("kitchen_recipes")
+      .select(
+        "id, household_id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, visibility, created_by, image_url",
+      )
+      .order("created_at", { ascending: false }),
+    supabase.rpc("kitchen_co_member_ids"),
+  ])
 
-  if (error || !data) return { recipes: [], error: readError() }
+  if (error || !data) return { recipes: [], coMemberIds: [], error: readError() }
 
   const ids = data.map((recipe) => recipe.id)
   const heroes = new Map<string, string[]>()
@@ -109,6 +122,7 @@ export async function listFeed(householdId: string): Promise<{ recipes: RecipeFe
 
   return {
     error: null,
+    coMemberIds: (coMembers.data ?? []).map((row) => row.user_id),
     recipes: data.map((recipe) => ({
       id: recipe.id,
       householdId: recipe.household_id,
@@ -119,19 +133,19 @@ export async function listFeed(householdId: string): Promise<{ recipes: RecipeFe
       cookTimeMins: recipe.cook_time_mins,
       basePortions: recipe.base_portions,
       caloriesPerPortion: recipe.calories_per_portion,
-      isPublic: recipe.is_public,
+      visibility: asVisibility(recipe.visibility),
+      createdBy: recipe.created_by,
       imageUrl: recipe.image_url,
       heroIngredients: (heroes.get(recipe.id) ?? []).sort((a, b) => a.localeCompare(b, "cs")),
     })),
   }
 }
 
-export async function listPickerRecipes(householdId: string): Promise<PickerRecipe[]> {
+export async function listPickerRecipes(): Promise<PickerRecipe[]> {
   const supabase = await createClient()
   const { data } = await supabase
     .from("kitchen_recipes")
     .select("id, title, category")
-    .or(`household_id.eq.${householdId},is_public.eq.true`)
     .order("title", { ascending: true })
     .limit(200)
 
@@ -151,7 +165,7 @@ export async function getRecipeStudio(id: string): Promise<
   const { data: recipe, error } = await supabase
     .from("kitchen_recipes")
     .select(
-      "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, source_url, is_public",
+      "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, source_url, visibility, created_by",
     )
     .eq("id", id)
     .maybeSingle()
@@ -171,7 +185,7 @@ export async function getRecipeStudio(id: string): Promise<
         await supabase
           .from("kitchen_recipes")
           .select(
-            "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, source_url, is_public",
+            "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, source_url, visibility, created_by",
           )
           .in("id", companionIds)
       ).data ?? []
@@ -203,3 +217,4 @@ export async function getRecipeStudio(id: string): Promise<
     companions,
   }
 }
+

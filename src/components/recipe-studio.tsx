@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Check, Star } from "lucide-react"
 import { CATEGORY_LABEL, ESTIMATE_UNIT, RELATION_LABEL } from "@/lib/kitchen/constants"
+import { visibilityLabel } from "@/lib/kitchen/visibility"
 import { formatCzechNumber, formatMinutes } from "@/lib/kitchen/format"
 import { equivalentPortions, scaleAmount, scaleFactor, totalCalories, type EaterCounts } from "@/lib/kitchen/portions"
 import type { StudioCompanion, StudioRecipe, TableDefaults } from "@/types/recipe-view"
@@ -65,11 +66,13 @@ export function RecipeStudio({
   companions,
   defaults,
   preview,
+  owned = false,
 }: {
   recipe: StudioRecipe
   companions: StudioCompanion[]
   defaults: TableDefaults
   preview?: boolean
+  owned?: boolean
 }) {
   const { setCookMode } = useCookMode()
   const [counts, setCounts] = useState<EaterCounts>({
@@ -137,6 +140,8 @@ export function RecipeStudio({
 
   const prep = formatMinutes(recipe.prepTimeMins)
   const cook = formatMinutes(recipe.cookTimeMins)
+  const shareBadge =
+    owned || preview ? visibilityLabel(recipe.visibility) : recipe.visibility === "public" ? "Veřejný" : "Z kuchyně"
 
   return (
     <article className="flex flex-col gap-6">
@@ -160,24 +165,28 @@ export function RecipeStudio({
         <img src={recipe.imageUrl} alt="" className="aspect-[4/3] w-full rounded-2xl object-cover" />
       ) : null}
 
+      {!cooking && recipe.sourceUrl ? (
+        <a
+          href={recipe.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-base text-primary underline-offset-4 hover:underline"
+        >
+          Originální recept
+        </a>
+      ) : null}
+
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
           <Badge variant="secondary">{CATEGORY_LABEL[recipe.category]}</Badge>
-          {recipe.isPublic ? <Badge variant="outline">Sdíleno s přáteli</Badge> : null}
+          <Badge variant="outline">{shareBadge}</Badge>
         </div>
+        {!preview && !owned ? (
+          <p className="text-sm text-muted-foreground">Náhled. Recept může měnit jen jeho autor.</p>
+        ) : null}
         <h1 className={cn("font-heading leading-tight", cooking ? "text-4xl" : "text-4xl")}>{recipe.title}</h1>
         {!cooking && recipe.description ? (
           <p className="text-base leading-relaxed text-muted-foreground">{recipe.description}</p>
-        ) : null}
-        {!cooking && recipe.sourceUrl ? (
-          <a
-            href={recipe.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-base text-primary underline-offset-4 hover:underline"
-          >
-            Odkaz na originální recept
-          </a>
         ) : null}
         <p className="font-mono text-xs text-muted-foreground">
           {[prep ? `příprava ${prep}` : null, cook ? `vaření ${cook}` : null, `základ ${recipe.basePortions} porcí`]

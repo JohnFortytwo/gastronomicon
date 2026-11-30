@@ -20,16 +20,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Nejste přihlášeni." }, { status: 401 })
   }
 
-  const { data: profile } = await supabase
-    .from("kitchen_profiles")
-    .select("household_id")
-    .eq("id", user.id)
-    .maybeSingle()
-
-  if (!profile?.household_id) {
-    return NextResponse.json({ error: "Nejprve založte nebo připojte domácnost." }, { status: 400 })
-  }
-
   let body: unknown
   try {
     body = await request.json()
@@ -47,7 +37,7 @@ export async function POST(request: Request) {
   const { count, error: countError } = await supabase
     .from("kitchen_ai_usage_logs")
     .select("id", { count: "exact", head: true })
-    .eq("household_id", profile.household_id)
+    .eq("user_id", user.id)
     .gte("created_at", monthStart)
 
   if (countError) {
@@ -57,7 +47,7 @@ export async function POST(request: Request) {
   if ((count ?? 0) >= AI_MONTHLY_LIMIT) {
     return NextResponse.json(
       {
-        error: "Domácnost tento měsíc vyčerpala 100 volání galaktické kuchyně. Limit se obnoví příští měsíc.",
+        error: "Tento měsíc jste vyčerpali 100 volání galaktické kuchyně. Limit se obnoví příští měsíc.",
         remaining: 0,
       },
       { status: 429 },
@@ -87,7 +77,7 @@ export async function POST(request: Request) {
   }
 
   const { error: logError } = await supabase.from("kitchen_ai_usage_logs").insert({
-    household_id: profile.household_id,
+    household_id: null,
     user_id: user.id,
     action_type: source,
   })

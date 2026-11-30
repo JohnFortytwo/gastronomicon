@@ -9,7 +9,7 @@ import { EarnedBadges } from "@/components/earned-badges"
 const itemClass =
   "flex min-h-11 w-full items-center rounded-lg px-3 text-left text-base outline-none transition hover:bg-muted focus-visible:bg-muted"
 
-export function AccountMenu({ label }: { label: string }) {
+export function AccountMenu({ label, kitchenAlert = false }: { label: string; kitchenAlert?: boolean }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
@@ -78,6 +78,13 @@ export function AccountMenu({ label }: { label: string }) {
             role="menu"
             className="absolute right-0 z-30 mt-2 w-56 rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
           >
+            <Link href="/kuchyne" role="menuitem" className={itemClass} onClick={() => setOpen(false)}>
+              <span>Kuchyně</span>
+              {kitchenAlert ? (
+                <span className="ml-auto size-2.5 rounded-full bg-primary" aria-label="Máte nepřečtené oznámení" />
+              ) : null}
+            </Link>
+            <div className="my-1 border-t" />
             <Link href="/jmeno" role="menuitem" className={itemClass} onClick={() => setOpen(false)}>
               Změnit jméno
             </Link>
