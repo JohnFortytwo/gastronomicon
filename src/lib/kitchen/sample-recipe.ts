@@ -18,7 +18,8 @@ export const sampleRecipe: StudioRecipe = {
   calorieTableName: "Svíčková na smetaně",
   imageUrl: null,
   sourceUrl: null,
-  isPublic: false,
+  visibility: "private",
+  createdBy: null,
   ingredients: [
     { id: "s-1", name: "Hovězí svíčková", amount: 800, unit: "g", category: "Maso", isHero: true },
     { id: "s-2", name: "Kořenová zelenina", amount: 400, unit: "g", category: "Zelenina", isHero: true },
@@ -48,7 +49,8 @@ export const sampleCompanions: StudioCompanion[] = [
       calorieTableName: "Houskový knedlík",
       imageUrl: null,
       sourceUrl: null,
-      isPublic: false,
+      visibility: "private",
+      createdBy: null,
       ingredients: [
         { id: "k-1", name: "Hladká mouka", amount: 400, unit: "g", category: "Přílohy", isHero: true },
         { id: "k-2", name: "Rohlík", amount: 4, unit: "ks", category: "Přílohy", isHero: true },

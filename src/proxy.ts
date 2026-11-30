@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { safeKitchenNext } from "@/lib/kitchen/paths"
 import { carrySession, updateSession } from "@/lib/supabase/middleware"
 
 const PUBLIC_PATHS = ["/login", "/auth/callback", "/auth/recovery"]
@@ -34,6 +35,8 @@ export async function proxy(request: NextRequest) {
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = "/login"
     loginUrl.search = ""
+    const next = safeKitchenNext(pathname)
+    if (next) loginUrl.searchParams.set("next", next)
     return carrySession(response, NextResponse.redirect(loginUrl))
   }
 

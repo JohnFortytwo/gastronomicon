@@ -4,7 +4,6 @@ import { redirect } from "next/navigation"
 import { connection } from "next/server"
 import { GalacticLoader } from "@/components/galactic-loader"
 import { HomeGuide } from "@/components/home-guide"
-import { OnboardingCard } from "@/components/onboarding-card"
 import { SetupCard } from "@/components/setup-card"
 import { buttonVariants } from "@/components/ui/button"
 import { getKitchenAccess } from "@/lib/kitchen/context"
@@ -36,14 +35,13 @@ async function HomeContent() {
       </div>
     )
   }
-  if (access.status === "needs-household") return <OnboardingCard />
 
-  const feed = await listFeed(access.household.id)
+  const feed = await listFeed()
   return (
     <HomeGuide
-      householdId={access.household.id}
-      householdName={access.household.name}
+      userId={access.user.id}
       recipes={feed.recipes}
+      coMemberIds={feed.coMemberIds}
       error={feed.error}
     />
   )

@@ -11,5 +11,5 @@ alwaysApply: true
 - Light theme is warm linen with slate-800 text and amber-600 accents. Dark theme is slate-950/900 with slate-100 text and emerald-400/cyan-400 accents.
 - Loading copy rotates the three Czech galactic lines. Unknown pages start with "DON'T PANIC. Tuhle stránku v galaxii neevidujeme."
 - Portion factor is `(adults + kids*0.6 + gourmands*1.5) / base_portions`.
-- AI routes check the monthly household limit of 100 in `kitchen_ai_usage_logs` before calling Gemini.
+- AI routes check the monthly limit of 100 calls per user in `kitchen_ai_usage_logs` before calling Gemini. A kitchen is not required.
 - Commit only when asked. Never commit secrets, force-push, or skip hooks.

@@ -1,7 +1,6 @@
 import { Suspense } from "react"
 import { notFound, redirect } from "next/navigation"
 import { GalacticLoader } from "@/components/galactic-loader"
-import { OnboardingCard } from "@/components/onboarding-card"
 import { RecipeStudio } from "@/components/recipe-studio"
 import { SetupCard } from "@/components/setup-card"
 import { getKitchenAccess } from "@/lib/kitchen/context"
@@ -33,7 +32,6 @@ async function RecipeContent({ params }: { params: Promise<{ id: string }> }) {
 
   if (access.status === "anonymous") redirect("/login")
   if (access.status === "unconfigured") return <SetupCard />
-  if (access.status === "needs-household") return <OnboardingCard />
 
   const result = await getRecipeStudio(id)
   if ("error" in result) {
@@ -45,10 +43,11 @@ async function RecipeContent({ params }: { params: Promise<{ id: string }> }) {
     <RecipeStudio
       recipe={result.recipe}
       companions={result.companions}
+      owned={result.recipe.createdBy === access.user.id}
       defaults={{
-        adults: access.profile.default_adults,
-        kids: access.profile.default_kids,
-        gourmands: access.profile.default_gourmands,
+        adults: access.profile?.default_adults ?? 2,
+        kids: access.profile?.default_kids ?? 2,
+        gourmands: access.profile?.default_gourmands ?? 0,
       }}
     />
   )

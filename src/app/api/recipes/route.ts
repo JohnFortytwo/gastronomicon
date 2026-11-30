@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { createKitchenRecipe, type CreateRecipeInput } from "@/lib/kitchen/create-recipe"
 import { hasSupabaseEnv } from "@/lib/supabase/env"
-import type { CompanionRelationType, RecipeCategory } from "@/types/database"
+import type { CompanionRelationType, RecipeCategory, RecipeVisibility } from "@/types/database"
 
 export async function POST(request: Request) {
   if (!hasSupabaseEnv()) {
@@ -26,7 +26,13 @@ export async function POST(request: Request) {
 
   const result = await createKitchenRecipe(parsed.value)
   if (!result.ok) {
-    return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
+    return NextResponse.json(
+      {
+        error: result.error,
+        code: result.code,
+      },
+      { status: result.status },
+    )
   }
   return NextResponse.json({ id: result.id })
 }
@@ -105,7 +111,8 @@ function parsePayload(
       calories_per_portion: calories,
       kaloricke_tabulky_name:
         typeof payload.kaloricke_tabulky_name === "string" ? payload.kaloricke_tabulky_name : null,
-      is_public: payload.is_public === true,
+      visibility: asVisibility(payload.visibility, payload.is_public === true),
+      is_public: asVisibility(payload.visibility, payload.is_public === true) === "public",
       image_url: typeof payload.image_url === "string" ? payload.image_url : null,
       source_url: typeof payload.source_url === "string" ? payload.source_url : null,
       ingredients,
@@ -120,6 +127,11 @@ function asCategory(value: unknown): RecipeCategory {
     return value
   }
   return "main"
+}
+
+function asVisibility(value: unknown, isPublic: boolean): RecipeVisibility {
+  if (value === "private" || value === "kitchen" || value === "public") return value
+  return isPublic ? "public" : "private"
 }
 
 function asRelation(value: unknown): CompanionRelationType | null {

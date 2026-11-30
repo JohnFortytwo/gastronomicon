@@ -7,14 +7,15 @@ import { normalizeIngredientUnit } from "@/lib/ai/normalize-units"
 import type { ExtractedRecipe } from "@/lib/ai/parse-recipe"
 import { AI_MONTHLY_LIMIT, ESTIMATE_UNIT, INGREDIENT_UNITS, MAX_RECIPE_PHOTOS_PER_USER, RECIPE_CATEGORIES, RELATION_TYPES } from "@/lib/kitchen/constants"
 import { attachRecipePhoto, compressRecipePhoto, countUserRecipePhotos, recipePhotoError } from "@/lib/kitchen/recipe-photo"
-import type { CompanionRelationType, RecipeCategory } from "@/types/database"
+import type { CompanionRelationType, RecipeCategory, RecipeVisibility } from "@/types/database"
+import { RECIPE_VISIBILITY_OPTIONS } from "@/lib/kitchen/visibility"
 import type { PickerRecipe } from "@/types/recipe-view"
 import { createClient } from "@/lib/supabase/client"
+import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -47,7 +48,7 @@ type RecipeDraft = {
   caloriesPerPortion: string
   calorieTableName: string
   sourceUrl: string
-  isPublic: boolean
+  visibility: RecipeVisibility
   imageUrl: string
   ingredients: IngredientDraft[]
   steps: StepDraft[]
@@ -56,12 +57,12 @@ type RecipeDraft = {
 
 function aiLimitText(callsLeft: number | null) {
   if (callsLeft == null) {
-    return `Domácnost má ${AI_MONTHLY_LIMIT} volání měsíčně. Počítá se jen skutečný dotaz na model.`
+    return `Máte ${AI_MONTHLY_LIMIT} volání měsíčně. Počítá se jen skutečný dotaz na model.`
   }
   if (callsLeft === 0) {
-    return `Domácnost tento měsíc vyčerpala ${AI_MONTHLY_LIMIT} volání. Limit se obnoví příští měsíc.`
+    return `Tento měsíc jste vyčerpali ${AI_MONTHLY_LIMIT} volání. Limit se obnoví příští měsíc.`
   }
-  return `Domácnost má ${AI_MONTHLY_LIMIT} volání měsíčně, zbývá ${callsLeft}. Počítá se jen skutečný dotaz na model.`
+  return `Máte ${AI_MONTHLY_LIMIT} volání měsíčně, zbývá ${callsLeft}. Počítá se jen skutečný dotaz na model.`
 }
 
 function openRecipeWindow(rawUrl: string) {
@@ -117,7 +118,7 @@ function emptyDraft(): RecipeDraft {
     caloriesPerPortion: "",
     calorieTableName: "",
     sourceUrl: "",
-    isPublic: false,
+    visibility: "private",
     imageUrl: "",
     ingredients: [emptyIngredient()],
     steps: [{ key: key(), instruction: "" }],
@@ -136,7 +137,7 @@ function draftFromExtraction(recipe: ExtractedRecipe, sourceUrl = ""): RecipeDra
     caloriesPerPortion: recipe.calories_per_portion?.toString() ?? "",
     calorieTableName: recipe.kaloricke_tabulky_name ?? "",
     sourceUrl,
-    isPublic: false,
+    visibility: "private",
     imageUrl: "",
     ingredients:
       recipe.ingredients.length > 0
@@ -182,12 +183,12 @@ const CATEGORY_ITEMS = Object.fromEntries(RECIPE_CATEGORIES.map((item) => [item.
 const RELATION_ITEMS = Object.fromEntries(RELATION_TYPES.map((item) => [item.value, item.label]))
 
 export function RecipeCreator({
-  householdId,
+  canShareKitchen,
   recipes,
   locked = false,
   aiRemaining = null,
 }: {
-  householdId: string
+  canShareKitchen: boolean
   recipes: PickerRecipe[]
   locked?: boolean
   aiRemaining?: number | null
@@ -319,8 +320,12 @@ export function RecipeCreator({
   async function save(event: React.FormEvent) {
     event.preventDefault()
     setError(null)
-    if (locked || !householdId) {
-      setError("Nejdřív připojte Supabase a domácnost. Formulář si můžete prohlédnout, uložení počká.")
+    if (locked) {
+      setError("Nejdřív připojte Supabase. Formulář si můžete prohlédnout, uložení počká.")
+      return
+    }
+    if (draft.visibility === "kitchen" && !canShareKitchen) {
+      setError("Sdílení s kuchyní potřebuje, abyste byli v nějaké kuchyni.")
       return
     }
     if (!draft.title.trim()) {
@@ -423,7 +428,8 @@ export function RecipeCreator({
           base_portions: basePortions,
           calories_per_portion: calories,
           kaloricke_tabulky_name: draft.calorieTableName.trim() || null,
-          is_public: draft.isPublic,
+          visibility: draft.visibility,
+          is_public: draft.visibility === "public",
           image_url: draft.imageUrl.trim() || null,
           source_url: sourceUrl || null,
           ingredients,
@@ -710,17 +716,33 @@ export function RecipeCreator({
                 <img src={dishPhoto.preview} alt="Náhled fotky jídla" className="max-h-56 w-full rounded-2xl object-cover" />
               ) : null}
             </div>
-            <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl border px-3 py-2">
-              <Label htmlFor="public" className="text-base">
-                Sdílet s přáteli
-              </Label>
-              <Switch
-                id="public"
-                aria-label="Sdílet s přáteli"
-                checked={draft.isPublic}
-                onCheckedChange={(checked) => patch({ isPublic: checked })}
-              />
-            </div>
+            <fieldset className="grid gap-2">
+              <legend className="text-base font-medium">Kdo recept uvidí</legend>
+              <div className="grid gap-2">
+                {RECIPE_VISIBILITY_OPTIONS.map((option) => {
+                  const blocked = option.value === "kitchen" && !canShareKitchen
+                  const selected = draft.visibility === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={blocked}
+                      onClick={() => patch({ visibility: option.value })}
+                      className={cn(
+                        "min-h-11 rounded-2xl border px-4 py-3 text-left disabled:opacity-60",
+                        selected ? "border-primary bg-primary/10" : "bg-card",
+                      )}
+                    >
+                      <span className="block text-base font-medium">{option.label}</span>
+                      <span className="text-sm text-muted-foreground">
+                        {blocked ? "Nejdřív vstupte do kuchyně v menu." : option.hint}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
 
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">

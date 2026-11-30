@@ -2,13 +2,21 @@ import Link from "next/link"
 import { Star } from "lucide-react"
 import { CATEGORY_LABEL } from "@/lib/kitchen/constants"
 import { formatMinutes } from "@/lib/kitchen/format"
+import { visibilityLabel } from "@/lib/kitchen/visibility"
 import type { RecipeFeedItem } from "@/types/recipe-view"
 import { Badge } from "@/components/ui/badge"
 
-export function RecipeCard({ recipe, householdId }: { recipe: RecipeFeedItem; householdId: string }) {
+export function RecipeCard({
+  recipe,
+  userId,
+}: {
+  recipe: RecipeFeedItem
+  userId: string
+}) {
   const prep = formatMinutes(recipe.prepTimeMins)
   const cook = formatMinutes(recipe.cookTimeMins)
-  const shared = recipe.isPublic && recipe.householdId !== householdId
+  const own = recipe.createdBy === userId
+  const badge = own ? visibilityLabel(recipe.visibility) : recipe.visibility === "kitchen" ? "Z kuchyně" : "Veřejný"
 
   return (
     <Link
@@ -27,8 +35,7 @@ export function RecipeCard({ recipe, householdId }: { recipe: RecipeFeedItem; ho
       <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{CATEGORY_LABEL[recipe.category]}</Badge>
-          {shared ? <Badge variant="outline">Od přátel</Badge> : null}
-          {recipe.isPublic && !shared ? <Badge variant="outline">Sdíleno</Badge> : null}
+          <Badge variant="outline">{badge}</Badge>
         </div>
         <h2 className="font-heading text-2xl leading-tight">{recipe.title}</h2>
         {recipe.description ? (

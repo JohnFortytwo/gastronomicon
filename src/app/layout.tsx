@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     default: "Gastronomicon",
     template: "%s · Gastronomicon",
   },
-  description: "Kuchařka a plánovač pro domácnost. Mobilní, klidná, galakticky úsporná.",
+  description: "Kuchařka a plánovač pro společnou kuchyni. Mobilní, klidná, galakticky úsporná.",
   robots: { index: false, follow: false },
 }
 

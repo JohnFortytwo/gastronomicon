@@ -5,7 +5,7 @@ import { AccountMenu } from "@/components/account-menu"
 import { BrandLogo } from "@/components/brand-logo"
 import { ThemeToggle } from "@/components/theme-toggle"
 
-export function Header({ accountLabel }: { accountLabel: string }) {
+export function Header({ accountLabel, kitchenAlert = false }: { accountLabel: string; kitchenAlert?: boolean }) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex min-h-16 w-full max-w-lg items-center justify-between gap-3 px-4 py-2">
@@ -14,7 +14,7 @@ export function Header({ accountLabel }: { accountLabel: string }) {
         </Link>
         <div className="flex items-start gap-2">
           <ThemeToggle />
-          <AccountMenu label={accountLabel} />
+          <AccountMenu label={accountLabel} kitchenAlert={kitchenAlert} />
         </div>
       </div>
     </header>

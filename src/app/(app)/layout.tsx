@@ -19,5 +19,5 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
 async function AccountHeader() {
   const account = await loadKitchenAccount()
-  return <Header accountLabel={account.label} />
+  return <Header accountLabel={account.label} kitchenAlert={account.kitchenAlert} />
 }

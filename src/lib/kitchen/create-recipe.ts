@@ -3,7 +3,7 @@ import "server-only"
 import { normalizeIngredientUnit } from "@/lib/ai/normalize-units"
 import { ESTIMATE_UNIT, INGREDIENT_UNITS } from "@/lib/kitchen/constants"
 import { createClient } from "@/lib/supabase/server"
-import type { CompanionRelationType, RecipeCategory } from "@/types/database"
+import type { CompanionRelationType, RecipeCategory, RecipeVisibility } from "@/types/database"
 
 export type CreateRecipeIngredientInput = {
   name: string
@@ -32,6 +32,7 @@ export type CreateRecipeInput = {
   base_portions: number
   calories_per_portion?: number | null
   kaloricke_tabulky_name?: string | null
+  visibility?: RecipeVisibility
   is_public?: boolean
   image_url?: string | null
   source_url?: string | null
@@ -51,26 +52,46 @@ function allowedUnit(unit: string | null): string | null {
   return null
 }
 
+function resolveVisibility(input: CreateRecipeInput): RecipeVisibility {
+  if (input.visibility === "private" || input.visibility === "kitchen" || input.visibility === "public") {
+    return input.visibility
+  }
+  if (input.is_public === true) return "public"
+  return "private"
+}
+
 export function mapWriteError(code?: string, message?: string): string {
+  if (code === "PGRST202" || /kitchen_insert_recipe/i.test(message ?? "")) {
+    return "V databázi chybí funkce kitchen_insert_recipe. Spusťte migraci 20261130193000_kitchen_recipe_insert_fix.sql."
+  }
   if (code === "42501" || code === "PGRST301") {
-    return "Databáze zápis odmítla. Zkontrolujte migraci kitchen_ a že jste v domácnosti."
+    return "Databáze zápis odmítla. Zkontrolujte migraci kitchen_ a oprávnění ke sdílení."
   }
   if (code === "PGRST204" || /Could not find the .* column/i.test(message ?? "")) {
-    return "V databázi chybí sloupec kitchen_. Spusťte migrace supabase/migrations (včetně source_url)."
+    return "V databázi chybí sloupec kitchen_. Spusťte migrace supabase/migrations (včetně source_url a visibility)."
   }
   if (code === "23503") {
-    return "Domácnost nebo doprovodný recept v databázi neexistuje."
+    return "Doprovodný recept v databázi neexistuje."
   }
   if (code === "23514") {
-    return "Některá hodnota neodpovídá pravidlům databáze (kategorie, porce, čas…)."
+    return "Některá hodnota neodpovídá pravidlům databáze (kategorie, porce, čas, sdílení…)."
+  }
+  if (message?.includes("Sdílení s kuchyní")) {
+    return "Sdílení s kuchyní potřebuje, abyste byli v nějaké kuchyni."
+  }
+  if (message?.includes("Nejste přihlášeni")) {
+    return "Nejste přihlášeni."
+  }
+  if (message?.includes("Recept potřebuje název")) {
+    return "Recept potřebuje název."
   }
   return "Uložení selhalo. Zkuste to znovu."
 }
 
 /**
- * Create a recipe for the signed-in user's household using the server Supabase
- * client (cookie session). Resolves household_id from kitchen_profiles so the
- * browser cannot pass a mismatched id that fails RLS WITH CHECK.
+ * Create a recipe for the signed-in user using the server Supabase client
+ * (cookie session). Kitchen-sharing RLS requires household_id null and
+ * created_by = auth.uid(); visibility "kitchen" needs an active membership.
  */
 export async function createKitchenRecipe(input: CreateRecipeInput): Promise<CreateRecipeResult> {
   const supabase = await createClient()
@@ -80,24 +101,24 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
     return { ok: false, status: 401, error: "Nejste přihlášeni." }
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("kitchen_profiles")
-    .select("household_id")
-    .eq("id", user.id)
-    .maybeSingle()
-
-  if (profileError) {
-    return {
-      ok: false,
-      status: 500,
-      error: mapWriteError(profileError.code, profileError.message),
-      code: profileError.code,
+  const visibility = resolveVisibility(input)
+  if (visibility === "kitchen") {
+    const { data: canShare, error: shareError } = await supabase.rpc("kitchen_has_membership")
+    if (shareError) {
+      return {
+        ok: false,
+        status: 500,
+        error: mapWriteError(shareError.code, shareError.message),
+        code: shareError.code,
+      }
     }
-  }
-
-  const householdId = profile?.household_id
-  if (!householdId) {
-    return { ok: false, status: 400, error: "Nejprve založte nebo připojte domácnost." }
+    if (canShare !== true) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Sdílení s kuchyní potřebuje, abyste byli v nějaké kuchyni.",
+      }
+    }
   }
 
   const title = input.title.trim()
@@ -131,41 +152,39 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
 
   const sourceUrl = normalizeHttpUrl(input.source_url)
 
-  const { data: created, error: recipeError } = await supabase
-    .from("kitchen_recipes")
-    .insert({
-      household_id: householdId,
-      title,
-      description: input.description?.trim() || null,
-      category: input.category,
-      prep_time_mins: input.prep_time_mins ?? null,
-      cook_time_mins: input.cook_time_mins ?? null,
-      base_portions: input.base_portions,
-      calories_per_portion: input.calories_per_portion ?? null,
-      kaloricke_tabulky_name: input.kaloricke_tabulky_name?.trim() || null,
-      is_public: input.is_public === true,
-      image_url: input.image_url?.trim() || null,
-      source_url: sourceUrl,
-      created_by: user.id,
-    })
-    .select("id")
-    .single()
+  // Direct INSERT is blocked on the shared project by drifted RLS; use the
+  // SECURITY DEFINER helper (migration 20261130193000) then write children.
+  const { data: createdId, error: recipeError } = await supabase.rpc("kitchen_insert_recipe", {
+    recipe_title: title,
+    recipe_description: input.description?.trim() || null,
+    recipe_category: input.category,
+    recipe_prep_time_mins: input.prep_time_mins ?? null,
+    recipe_cook_time_mins: input.cook_time_mins ?? null,
+    recipe_base_portions: input.base_portions,
+    recipe_calories_per_portion: input.calories_per_portion ?? null,
+    recipe_kaloricke_tabulky_name: input.kaloricke_tabulky_name?.trim() || null,
+    recipe_visibility: visibility,
+    recipe_image_url: input.image_url?.trim() || null,
+    recipe_source_url: sourceUrl,
+  })
 
-  if (recipeError || !created) {
+  if (recipeError || !createdId) {
     return {
       ok: false,
-      status: 403,
+      status: recipeError?.code === "PGRST202" ? 503 : 403,
       error: mapWriteError(recipeError?.code, recipeError?.message),
       code: recipeError?.code,
     }
   }
 
+  const recipeId = createdId
+
   const { error: ingredientError } = await supabase.from("kitchen_recipe_ingredients").insert(
-    ingredients.map((ingredient) => ({ ...ingredient, recipe_id: created.id })),
+    ingredients.map((ingredient) => ({ ...ingredient, recipe_id: recipeId })),
   )
   const { error: stepError } = await supabase.from("kitchen_recipe_steps").insert(
     input.steps.map((step) => ({
-      recipe_id: created.id,
+      recipe_id: recipeId,
       step_number: step.step_number,
       instruction: step.instruction.trim(),
     })),
@@ -176,7 +195,7 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
     companions.length > 0
       ? await supabase.from("kitchen_recipe_companions").insert(
           companions.map((companion) => ({
-            recipe_id: created.id,
+            recipe_id: recipeId,
             companion_id: companion.companion_id,
             relation_type: companion.relation_type,
           })),
@@ -185,7 +204,7 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
 
   if (ingredientError || stepError || companionError) {
     // Best-effort cleanup so a half-written recipe does not linger.
-    await supabase.from("kitchen_recipes").delete().eq("id", created.id)
+    await supabase.from("kitchen_recipes").delete().eq("id", recipeId)
     const failed = ingredientError ?? stepError ?? companionError
     return {
       ok: false,
@@ -195,7 +214,7 @@ export async function createKitchenRecipe(input: CreateRecipeInput): Promise<Cre
     }
   }
 
-  return { ok: true, id: created.id }
+  return { ok: true, id: recipeId }
 }
 
 function normalizeHttpUrl(raw: string | null | undefined) {
