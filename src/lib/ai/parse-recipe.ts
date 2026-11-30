@@ -1,3 +1,4 @@
+import { normalizeExtractedIngredients } from "@/lib/ai/normalize-units"
 import type { RecipeCategory } from "@/types/database"
 
 export type ExtractedIngredient = {
@@ -113,7 +114,7 @@ export function parseExtractedRecipe(raw: unknown): ExtractedRecipe | null {
     base_portions: base && base > 0 ? base : 4,
     calories_per_portion: asInt(source.calories_per_portion),
     kaloricke_tabulky_name: asNullableText(source.kaloricke_tabulky_name),
-    ingredients,
+    ingredients: normalizeExtractedIngredients(ingredients),
     steps,
   }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Plus, Star, Trash2 } from "lucide-react"
+import { normalizeIngredientUnit } from "@/lib/ai/normalize-units"
 import type { ExtractedRecipe } from "@/lib/ai/parse-recipe"
 import { AI_MONTHLY_LIMIT, ESTIMATE_UNIT, INGREDIENT_UNITS, MAX_RECIPE_PHOTOS_PER_USER, RECIPE_CATEGORIES, RELATION_TYPES } from "@/lib/kitchen/constants"
 import { attachRecipePhoto, compressRecipePhoto, countUserRecipePhotos, recipePhotoError } from "@/lib/kitchen/recipe-photo"
@@ -45,6 +46,7 @@ type RecipeDraft = {
   basePortions: string
   caloriesPerPortion: string
   calorieTableName: string
+  sourceUrl: string
   isPublic: boolean
   imageUrl: string
   ingredients: IngredientDraft[]
@@ -88,45 +90,20 @@ function emptyIngredient(): IngredientDraft {
   return { key: key(), name: "", amount: "", unit: "", isHero: false }
 }
 
-const ESTIMATE_ALIASES = new Set(["podle chuti", "dle chuti", "to taste", "taste"])
-
-const UNIT_ALIASES: Record<string, (typeof INGREDIENT_UNITS)[number]> = {
-  g: "g",
-  gr: "g",
-  gram: "g",
-  gramy: "g",
-  gramu: "g",
-  gramů: "g",
-  ml: "ml",
-  mililitr: "ml",
-  mililitry: "ml",
-  mililitru: "ml",
-  mililitrů: "ml",
-  ks: "ks",
-  kus: "ks",
-  kusy: "ks",
-  kusu: "ks",
-  kusů: "ks",
+function normalizeUnit(name: string, amount: number | null, unit: string | null | undefined) {
+  const normalized = normalizeIngredientUnit(name, amount, unit)
+  return {
+    amount: normalized.amount,
+    unit: normalized.unit ?? "",
+  }
 }
 
-function normalizeUnit(unit: string | null | undefined) {
-  const trimmed = (unit ?? "").trim()
-  if (!trimmed) return ""
-  const key = trimmed.toLowerCase().replace(/\.$/, "")
-  if (key === ESTIMATE_UNIT || ESTIMATE_ALIASES.has(key)) return ESTIMATE_UNIT
-  return UNIT_ALIASES[key] ?? trimmed
-}
-
-function unitChoices(current: string) {
-  const choices: { value: string; label: string }[] = [
+function unitChoices() {
+  return [
     { value: "none", label: "bez jednotky" },
     ...INGREDIENT_UNITS.map((unit) => ({ value: unit, label: unit })),
     { value: ESTIMATE_UNIT, label: ESTIMATE_UNIT },
   ]
-  if (current && !choices.some((choice) => choice.value === current)) {
-    choices.push({ value: current, label: current })
-  }
-  return choices
 }
 
 function emptyDraft(): RecipeDraft {
@@ -139,6 +116,7 @@ function emptyDraft(): RecipeDraft {
     basePortions: "4",
     caloriesPerPortion: "",
     calorieTableName: "",
+    sourceUrl: "",
     isPublic: false,
     imageUrl: "",
     ingredients: [emptyIngredient()],
@@ -147,7 +125,7 @@ function emptyDraft(): RecipeDraft {
   }
 }
 
-function draftFromExtraction(recipe: ExtractedRecipe): RecipeDraft {
+function draftFromExtraction(recipe: ExtractedRecipe, sourceUrl = ""): RecipeDraft {
   return {
     title: recipe.title,
     description: recipe.description ?? "",
@@ -157,20 +135,24 @@ function draftFromExtraction(recipe: ExtractedRecipe): RecipeDraft {
     basePortions: String(recipe.base_portions || 4),
     caloriesPerPortion: recipe.calories_per_portion?.toString() ?? "",
     calorieTableName: recipe.kaloricke_tabulky_name ?? "",
+    sourceUrl,
     isPublic: false,
     imageUrl: "",
     ingredients:
       recipe.ingredients.length > 0
-        ? recipe.ingredients.map((ingredient) => ({
-            key: key(),
-            name: ingredient.name,
-            amount:
-              normalizeUnit(ingredient.unit) === ESTIMATE_UNIT || ingredient.amount == null
-                ? ""
-                : String(ingredient.amount).replace(".", ","),
-            unit: normalizeUnit(ingredient.unit),
-            isHero: ingredient.is_hero,
-          }))
+        ? recipe.ingredients.map((ingredient) => {
+            const normalized = normalizeUnit(ingredient.name, ingredient.amount, ingredient.unit)
+            return {
+              key: key(),
+              name: ingredient.name,
+              amount:
+                normalized.unit === ESTIMATE_UNIT || normalized.amount == null
+                  ? ""
+                  : String(normalized.amount).replace(".", ","),
+              unit: normalized.unit,
+              isHero: ingredient.is_hero,
+            }
+          })
         : [emptyIngredient()],
     steps:
       recipe.steps.length > 0
@@ -194,13 +176,6 @@ function parseAmount(value: string) {
   const parsed = Number(trimmed)
   if (!Number.isFinite(parsed) || parsed < 0) return undefined
   return parsed
-}
-
-function writeError(code?: string) {
-  if (code === "42501" || code === "PGRST301") {
-    return "Databáze zápis odmítla. Zkontrolujte migraci kitchen_ a že jste v domácnosti."
-  }
-  return "Uložení selhalo. Zkuste to znovu."
 }
 
 const CATEGORY_ITEMS = Object.fromEntries(RECIPE_CATEGORIES.map((item) => [item.value, item.label]))
@@ -315,7 +290,9 @@ export function RecipeCreator({
         setError(body?.error ?? "Import se nepovedl.")
         return
       }
-      setDraft(draftFromExtraction(body.recipe))
+      const importedSourceUrl =
+        payload.source === "url_import" && typeof payload.url === "string" ? payload.url.trim() : ""
+      setDraft(draftFromExtraction(body.recipe, importedSourceUrl))
       const importedCalorieName = body.recipe.kaloricke_tabulky_name?.trim() ?? ""
       setCalorieNameFollowsTitle(importedCalorieName.length === 0 || importedCalorieName === body.recipe.title)
       setSourcePage(payload.source === "url_import" ? openedPage : null)
@@ -372,10 +349,11 @@ export function RecipeCreator({
         setError(`Množství u „${ingredient.name}“ není číslo.`)
         return
       }
+      const normalized = normalizeUnit(ingredient.name.trim(), amount, ingredient.unit)
       ingredients.push({
         name: ingredient.name.trim(),
-        amount,
-        unit: estimated ? ESTIMATE_UNIT : ingredient.unit.trim() || null,
+        amount: normalized.unit === ESTIMATE_UNIT ? null : normalized.amount,
+        unit: normalized.unit || null,
         category: null,
         is_hero: ingredient.isHero,
       })
@@ -391,6 +369,20 @@ export function RecipeCreator({
     if (steps.length === 0) {
       setError("Přidejte aspoň jeden krok postupu.")
       return
+    }
+
+    const sourceUrl = draft.sourceUrl.trim()
+    if (sourceUrl) {
+      try {
+        const parsed = new URL(sourceUrl)
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          setError("Odkaz na originální recept musí začínat http:// nebo https://.")
+          return
+        }
+      } catch {
+        setError("Odkaz na originální recept není platná adresa.")
+        return
+      }
     }
 
     setPending(true)
@@ -417,65 +409,56 @@ export function RecipeCreator({
       }
     }
 
-    const { data: created, error: recipeError } = await supabase
-      .from("kitchen_recipes")
-      .insert({
-        household_id: householdId,
-        title: draft.title.trim(),
-        description: draft.description.trim() || null,
-        category: draft.category,
-        prep_time_mins: prep,
-        cook_time_mins: cook,
-        base_portions: basePortions,
-        calories_per_portion: calories,
-        kaloricke_tabulky_name: draft.calorieTableName.trim() || null,
-        is_public: draft.isPublic,
-        image_url: draft.imageUrl.trim() || null,
-        created_by: userId,
+    let createdId: string | null = null
+    try {
+      const response = await fetch("/api/recipes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: draft.title.trim(),
+          description: draft.description.trim() || null,
+          category: draft.category,
+          prep_time_mins: prep,
+          cook_time_mins: cook,
+          base_portions: basePortions,
+          calories_per_portion: calories,
+          kaloricke_tabulky_name: draft.calorieTableName.trim() || null,
+          is_public: draft.isPublic,
+          image_url: draft.imageUrl.trim() || null,
+          source_url: sourceUrl || null,
+          ingredients,
+          steps,
+          companions: draft.companions.map((companion) => ({
+            companion_id: companion.companionId,
+            relation_type: companion.relationType,
+          })),
+        }),
       })
-      .select("id")
-      .single()
-
-    if (recipeError || !created) {
+      const body = (await response.json().catch(() => null)) as { id?: string; error?: string } | null
+      if (!response.ok || !body?.id) {
+        setPending(false)
+        setError(body?.error ?? "Uložení selhalo. Zkuste to znovu.")
+        return
+      }
+      createdId = body.id
+    } catch {
       setPending(false)
-      setError(writeError(recipeError?.code))
+      setError("Spojení s kuchyní se přerušilo.")
       return
     }
 
-    if (dishPhoto && userId) {
-      const attached = await attachRecipePhoto(supabase, userId, created.id, dishPhoto.blob)
+    if (dishPhoto && userId && createdId) {
+      const attached = await attachRecipePhoto(supabase, userId, createdId, dishPhoto.blob)
       if (attached.error) {
-        await supabase.from("kitchen_recipes").delete().eq("id", created.id)
+        await supabase.from("kitchen_recipes").delete().eq("id", createdId)
         setPending(false)
         setError(attached.error)
         return
       }
     }
 
-    const { error: ingredientError } = await supabase.from("kitchen_recipe_ingredients").insert(
-      ingredients.map((ingredient) => ({ ...ingredient, recipe_id: created.id })),
-    )
-    const { error: stepError } = await supabase.from("kitchen_recipe_steps").insert(
-      steps.map((step) => ({ ...step, recipe_id: created.id })),
-    )
-    const { error: companionError } =
-      draft.companions.length > 0
-        ? await supabase.from("kitchen_recipe_companions").insert(
-            draft.companions.map((companion) => ({
-              recipe_id: created.id,
-              companion_id: companion.companionId,
-              relation_type: companion.relationType,
-            })),
-          )
-        : { error: null }
-
     setPending(false)
-    if (ingredientError || stepError || companionError) {
-      setError("Recept vznikl, ale část surovin, postupu nebo doprovodu se neuložila.")
-      router.push(`/recipes/${created.id}`)
-      return
-    }
-    router.push(`/recipes/${created.id}`)
+    router.push(`/recipes/${createdId}`)
     router.refresh()
   }
 
@@ -594,6 +577,21 @@ export function RecipeCreator({
                 value={draft.description}
                 onChange={(event) => patch({ description: event.target.value })}
                 placeholder="Nedělní svíčková od babičky. Hustá omáčka, k tomu houskový knedlík."
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="source-url">Odkaz na originální recept</Label>
+              <p id="source-url-hint" className="text-sm text-muted-foreground">
+                Nepovinné. Po importu z URL se doplní sám; můžete ho přepsat nebo nechat prázdný.
+              </p>
+              <Input
+                id="source-url"
+                type="url"
+                inputMode="url"
+                aria-describedby="source-url-hint"
+                placeholder="https://"
+                value={draft.sourceUrl}
+                onChange={(event) => patch({ sourceUrl: event.target.value })}
               />
             </div>
             <div className="grid gap-2">
@@ -796,8 +794,14 @@ export function RecipeCreator({
                       }
                     />
                     <Select
-                      items={unitChoices(ingredient.unit)}
-                      value={ingredient.unit || null}
+                      items={unitChoices()}
+                      value={
+                        !ingredient.unit
+                          ? "none"
+                          : unitChoices().some((choice) => choice.value === ingredient.unit)
+                            ? ingredient.unit
+                            : "none"
+                      }
                       onValueChange={(value) => {
                         const next = value === "none" || value == null ? "" : String(value)
                         patch({
@@ -813,7 +817,7 @@ export function RecipeCreator({
                         <SelectValue placeholder="Jednotka" />
                       </SelectTrigger>
                       <SelectContent>
-                        {unitChoices(ingredient.unit).map((choice) => (
+                        {unitChoices().map((choice) => (
                           <SelectItem key={choice.value} value={choice.value}>
                             {choice.label}
                           </SelectItem>
