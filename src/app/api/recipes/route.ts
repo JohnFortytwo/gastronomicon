@@ -26,7 +26,13 @@ export async function POST(request: Request) {
 
   const result = await createKitchenRecipe(parsed.value)
   if (!result.ok) {
-    return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
+    return NextResponse.json(
+      {
+        error: result.error,
+        code: result.code,
+      },
+      { status: result.status },
+    )
   }
   return NextResponse.json({ id: result.id })
 }

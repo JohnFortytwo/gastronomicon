@@ -13,8 +13,8 @@ grant select, insert, update, delete on public.kitchen_recipe_ingredients to aut
 grant select, insert, update, delete on public.kitchen_recipe_steps to authenticated;
 grant select, insert, update, delete on public.kitchen_recipe_companions to authenticated;
 
--- Recreate insert policy so WITH CHECK always ties the row to the caller's household.
-drop policy if exists kitchen_recipes_insert on public.kitchen_recipes;
-create policy kitchen_recipes_insert on public.kitchen_recipes
-for insert to authenticated
-with check (household_id = public.kitchen_current_household_id());
+-- NOTE: An earlier draft of this migration recreated kitchen_recipes_insert with
+-- household_id = kitchen_current_household_id(), which broke memberships sharing
+-- (creates use household_id null). Do not recreate that policy here.
+-- Correct INSERT policy + kitchen_insert_recipe() live in
+-- 20261130193000_kitchen_recipe_insert_fix.sql.

@@ -373,6 +373,22 @@ export type Database = {
         Args: Record<string, never>
         Returns: boolean
       }
+      kitchen_insert_recipe: {
+        Args: {
+          recipe_title: string
+          recipe_description: string | null
+          recipe_category: string
+          recipe_prep_time_mins: number | null
+          recipe_cook_time_mins: number | null
+          recipe_base_portions: number
+          recipe_calories_per_portion: number | null
+          recipe_kaloricke_tabulky_name: string | null
+          recipe_visibility: string
+          recipe_image_url: string | null
+          recipe_source_url: string | null
+        }
+        Returns: string
+      }
       kitchen_co_member_ids: {
         Args: Record<string, never>
         Returns: { user_id: string }[]
