@@ -29,7 +29,7 @@ Keep these lines exact:
 
 `kitchen_profiles`: id uuid pk fk auth.users, household_id uuid null fk kitchen_households.id, display_name text null, default_adults int default 2, default_kids int default 2, default_gourmands int default 0, created_at timestamptz
 
-`kitchen_recipes`: id uuid pk, household_id uuid fk kitchen_households.id, title text, description text null, category text default 'main' ('main'|'soup'|'side'|'dessert'|'starter'), prep_time_mins int null, cook_time_mins int null, base_portions int default 4, calories_per_portion int null, kaloricke_tabulky_name text null, is_public boolean default false, image_url text null, created_by uuid null, created_at timestamptz
+`kitchen_recipes`: id uuid pk, household_id uuid fk kitchen_households.id, title text, description text null, category text default 'main' ('main'|'soup'|'side'|'dessert'|'starter'), prep_time_mins int null, cook_time_mins int null, base_portions int default 4, calories_per_portion int null, kaloricke_tabulky_name text null, is_public boolean default false, image_url text null, source_url text null, created_by uuid null, created_at timestamptz
 
 `kitchen_recipe_ingredients`: id uuid pk, recipe_id uuid fk kitchen_recipes.id, name text, amount numeric null, unit text null, category text null, is_hero boolean default false
 

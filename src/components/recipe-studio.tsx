@@ -169,6 +169,16 @@ export function RecipeStudio({
         {!cooking && recipe.description ? (
           <p className="text-base leading-relaxed text-muted-foreground">{recipe.description}</p>
         ) : null}
+        {!cooking && recipe.sourceUrl ? (
+          <a
+            href={recipe.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-base text-primary underline-offset-4 hover:underline"
+          >
+            Odkaz na originální recept
+          </a>
+        ) : null}
         <p className="font-mono text-xs text-muted-foreground">
           {[prep ? `příprava ${prep}` : null, cook ? `vaření ${cook}` : null, `základ ${recipe.basePortions} porcí`]
             .filter(Boolean)

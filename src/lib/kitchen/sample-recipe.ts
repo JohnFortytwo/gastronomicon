@@ -17,6 +17,7 @@ export const sampleRecipe: StudioRecipe = {
   caloriesPerPortion: 650,
   calorieTableName: "Svíčková na smetaně",
   imageUrl: null,
+  sourceUrl: null,
   isPublic: false,
   ingredients: [
     { id: "s-1", name: "Hovězí svíčková", amount: 800, unit: "g", category: "Maso", isHero: true },
@@ -46,6 +47,7 @@ export const sampleCompanions: StudioCompanion[] = [
       caloriesPerPortion: 280,
       calorieTableName: "Houskový knedlík",
       imageUrl: null,
+      sourceUrl: null,
       isPublic: false,
       ingredients: [
         { id: "k-1", name: "Hladká mouka", amount: 400, unit: "g", category: "Přílohy", isHero: true },

@@ -50,6 +50,7 @@ export type StudioRecipe = {
   caloriesPerPortion: number | null
   calorieTableName: string | null
   imageUrl: string | null
+  sourceUrl: string | null
   isPublic: boolean
   ingredients: StudioIngredient[]
   steps: StudioStep[]

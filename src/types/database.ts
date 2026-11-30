@@ -39,6 +39,7 @@ export type KitchenRecipe = {
   kaloricke_tabulky_name: string | null
   is_public: boolean
   image_url: string | null
+  source_url: string | null
   created_by: string | null
   created_at: string
 }
@@ -145,6 +146,7 @@ export type Database = {
           kaloricke_tabulky_name?: string | null
           is_public?: boolean
           image_url?: string | null
+          source_url?: string | null
           created_by?: string | null
           created_at?: string
         },
@@ -161,6 +163,7 @@ export type Database = {
           kaloricke_tabulky_name?: string | null
           is_public?: boolean
           image_url?: string | null
+          source_url?: string | null
           created_by?: string | null
           created_at?: string
         }

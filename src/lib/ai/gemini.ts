@@ -16,7 +16,19 @@ const PROMPT = `Jsi kuchyňský archivář. Z dodaného textu nebo fotky vytáhn
   "ingredients": [{ "name": "string", "amount": number nebo null, "unit": "g | ml | ks | ${ESTIMATE_UNIT} nebo null", "category": null, "is_hero": boolean }],
   "steps": [{ "step_number": number, "instruction": "string" }]
 }
-Zachovej jazyk zdroje. Hlavní surovinu jídla označ is_hero true, sůl, tuk a vodu nech false. Nevymýšlej suroviny, které ve zdroji nejsou. Jednotku suroviny uveď jen jako g, ml, ks, nebo "${ESTIMATE_UNIT}". "${ESTIMATE_UNIT}" použij, když zdroj množství neudává přesně a kuchař ho má odhadnout, třeba sůl, pepř nebo koření. V tom případě dej amount null. Když množství jednotku nemá a nejde o odhad, dej unit null.`
+Zachovej jazyk zdroje. Hlavní surovinu jídla označ is_hero true, sůl, tuk a vodu nech false. Nevymýšlej suroviny, které ve zdroji nejsou.
+
+Jednotky surovin smíš uvést JEN jako: g, ml, ks, "${ESTIMATE_UNIT}", nebo null. Nikdy nevracej lžíce, lžičky, hrst, špetku, hrnek, šálek, sklenici, stroužek ani podobné kuchařské míry.
+Když zdroj používá neformální jednotku, převeď ji na přibližné metrické množství:
+- 1 lžíce tekutiny (olej, voda, mléko…) ≈ 15 ml; 1 lžíce sypkého ≈ 15 g
+- 1 lžička ≈ 5 ml (tekutina) nebo 5 g (sypké)
+- 1 hrst ≈ 30 g
+- 1 hrnek / šálek / sklenice ≈ 250 ml (tekutina) nebo 250 g (sypké)
+- špetka, trocha, „dle chuti“ → unit "${ESTIMATE_UNIT}", amount null
+- stroužek, plátek, balíček, kus → unit ks
+Příklad: „2 lžíce olivového oleje“ → amount 30, unit "ml".
+
+"${ESTIMATE_UNIT}" použij, když zdroj množství neudává přesně a kuchař ho má odhadnout. V tom případě dej amount null. Když množství jednotku nemá a nejde o odhad, dej unit null.`
 
 function isBlockedHost(hostname: string) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "")

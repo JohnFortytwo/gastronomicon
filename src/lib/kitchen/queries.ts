@@ -39,6 +39,7 @@ function toStudioRecipe(
     | "calories_per_portion"
     | "kaloricke_tabulky_name"
     | "image_url"
+    | "source_url"
     | "is_public"
   >,
   ingredients: KitchenRecipeIngredient[],
@@ -55,6 +56,7 @@ function toStudioRecipe(
     caloriesPerPortion: recipe.calories_per_portion,
     calorieTableName: recipe.kaloricke_tabulky_name,
     imageUrl: recipe.image_url,
+    sourceUrl: recipe.source_url,
     isPublic: recipe.is_public,
     ingredients: ingredients
       .map((ingredient) => ({
@@ -149,7 +151,7 @@ export async function getRecipeStudio(id: string): Promise<
   const { data: recipe, error } = await supabase
     .from("kitchen_recipes")
     .select(
-      "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, is_public",
+      "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, source_url, is_public",
     )
     .eq("id", id)
     .maybeSingle()
@@ -169,7 +171,7 @@ export async function getRecipeStudio(id: string): Promise<
         await supabase
           .from("kitchen_recipes")
           .select(
-            "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, is_public",
+            "id, title, description, category, prep_time_mins, cook_time_mins, base_portions, calories_per_portion, kaloricke_tabulky_name, image_url, source_url, is_public",
           )
           .in("id", companionIds)
       ).data ?? []
